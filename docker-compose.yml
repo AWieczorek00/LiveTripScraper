@@ -1,0 +1,15 @@
+version: '3.8'
+
+services:
+  scraper-service:
+    build: .
+    container_name: hotel-scraper-api
+    ports:
+      - "8000:8000"
+    environment:
+      - SCRAPER_HOST=0.0.0.0
+      - SCRAPER_PORT=8000
+      - SCRAPER_PLAYWRIGHT_HEADLESS=true
+      - SCRAPER_FALLBACK_TO_MOCK=true
+      - RUNNING_IN_DOCKER=true
+    restart: unless-stopped

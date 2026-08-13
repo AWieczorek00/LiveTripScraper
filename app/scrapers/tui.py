@@ -113,13 +113,25 @@ class TuiScraper(BaseScraper):
                         if offer_url and not offer_url.startswith("http"):
                             offer_url = f"https://www.tui.pl{offer_url}"
                             
+                        # Extract Departure Date
+                        dep_date = date_from
+                        date_match = re.search(r'(\d{2}\.\d{2}(?:\.\d{4})?)', card_text)
+                        if date_match:
+                            try:
+                                d_str = date_match.group(1)
+                                if len(d_str) == 5:
+                                    d_str += f".{datetime.strptime(date_from, '%Y-%m-%d').year}"
+                                dep_date = datetime.strptime(d_str, "%d.%m.%Y").strftime("%Y-%m-%d")
+                            except Exception:
+                                pass
+
                         offers.append(HotelOffer(
                             hotel_name=name,
                             agency="TUI",
                             region=region.capitalize(),
                             price_per_person=price,
                             original_price=round(price * 1.15) if price else None,
-                            departure_date=date_from,
+                            departure_date=dep_date,
                             duration_days=duration,
                             board_type=board,
                             rating=rating,

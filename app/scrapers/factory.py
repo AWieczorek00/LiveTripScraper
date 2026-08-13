@@ -5,6 +5,7 @@ from app.models import HotelOffer
 from app.scrapers.tui import TuiScraper
 from app.scrapers.itaka import ItakaScraper
 from app.scrapers.rainbow import RainbowScraper
+from app.scrapers.coral import CoralTravelScraper
 from app.services.google_lookup import GoogleLookupService
 
 logger = logging.getLogger(__name__)
@@ -14,16 +15,17 @@ class ScraperFactory:
         self.scrapers = [
             TuiScraper(),
             ItakaScraper(),
-            RainbowScraper()
+            RainbowScraper(),
+            CoralTravelScraper()
         ]
         self.google_lookup_service = GoogleLookupService()
 
-    async def run_all(self, region: str, date: str, duration: int = 7, adults: int = 2) -> List[HotelOffer]:
-        logger.info(f"Triggering parallel scraping for all agencies (Region: {region}, Date: {date})")
+    async def run_all(self, region: str, date_from: str, date_to: str, duration: int = 7, adults: int = 2) -> List[HotelOffer]:
+        logger.info(f"Triggering parallel scraping for all agencies (Region: {region}, DateFrom: {date_from}, DateTo: {date_to})")
         
         # Schedule all scrapers to run concurrently
         tasks = [
-            scraper.scrape(region=region, date=date, duration=duration, adults=adults)
+            scraper.scrape(region=region, date_from=date_from, date_to=date_to, duration=duration, adults=adults)
             for scraper in self.scrapers
         ]
         

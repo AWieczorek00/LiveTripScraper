@@ -39,19 +39,20 @@ async def health_check():
 
 @app.post("/api/scrape", response_model=ScrapeResponse)
 async def scrape_hotels(request: ScrapeRequest):
-    logger.info(f"Received scrape request: Region={request.region}, Date={request.date}, Duration={request.duration}")
+    logger.info(f"Received scrape request: Region={request.region}, DateFrom={request.date_from}, DateTo={request.date_to}, Duration={request.duration}")
     
     try:
         offers = await scraper_factory.run_all(
             region=request.region,
-            date=request.date,
+            date_from=request.date_from,
+            date_to=request.date_to,
             duration=request.duration,
             adults=request.adults
         )
         
         return ScrapeResponse(
             success=True,
-            message=f"Successfully retrieved offers for {request.region} on {request.date}",
+            message=f"Successfully retrieved offers for {request.region} from {request.date_from} to {request.date_to}",
             offers_count=len(offers),
             offers=offers
         )

@@ -11,10 +11,14 @@ class RainbowScraper(BaseScraper):
     def __init__(self):
         super().__init__(agency_name="Rainbow")
 
-    async def scrape(self, region: str, date: str, duration: int = 7, adults: int = 2) -> List[HotelOffer]:
-        logger.info(f"Starting live scrape for Rainbow (Region: {region}, Date: {date})")
+    async def scrape(self, region: str, date_from: str, date_to: str, duration: int = 7, adults: int = 2) -> List[HotelOffer]:
+        logger.info(f"Starting live scrape for Rainbow (Region: {region}, DateFrom: {date_from}, DateTo: {date_to})")
         
         try:
+            import re
+            
+            region_slug = region.lower().strip()
+            
             async with async_playwright() as p:
                 logger.info(f"Launching Edge browser (channel: {settings.PLAYWRIGHT_CHANNEL})")
                 browser = await p.chromium.launch(
@@ -30,80 +34,69 @@ class RainbowScraper(BaseScraper):
                 page = await context.new_page()
                 page.set_default_timeout(15000)
                 
-                # Navigate to Rainbow
-                await page.goto("https://r.pl", wait_until="domcontentloaded")
+                # Navigate directly to search results
+                url = f"https://r.pl/{region_slug}?wybraneDokad=europa:{region_slug}&typTransportu=AIR&data={date_from}&data={date_to}&dorosli=1996-07-08&dorosli=1996-07-08&dzieci=nie&liczbaPokoi=1&dowolnaLiczbaPokoi=nie&wyzywienia=all-inclusive&dlugoscPobytu=7-9&typyWyjazdu=wypoczynek&cena=avg&sortowanie=cena-asc"
+                logger.info(f"Navigating directly to: {url}")
+                await page.goto(url, wait_until="domcontentloaded")
                 
-                # 1. Accept Cookie Consent
+                # Wait a bit for components
+                await page.wait_for_timeout(3000)
+                
+                # Accept Cookie Consent
                 try:
-                    consent_btn = page.locator("button:has-text('Zgadzam się'), button:has-text('Akceptuję'), button.agree-btn")
-                    if await consent_btn.is_visible():
-                        await consent_btn.click()
+                    accept_btn = page.locator('button:has-text("AKCEPTUJ WSZYSTKIE"), button:has-text("Zgadzam się"), button:has-text("Akceptuję"), button.agree-btn')
+                    if await accept_btn.count() > 0:
+                        await accept_btn.first.click()
                         logger.info("Accepted cookie consent on r.pl")
+                        await page.wait_for_timeout(3000)
                 except Exception as e:
                     logger.debug(f"Cookie consent handling skipped/failed: {e}")
                 
-                # 2. Select Destination
-                search_input = page.locator("input[placeholder*='kierunek'], div.wyszukiwarka__dokad")
-                await search_input.first.click()
-                
-                input_field = page.locator("input[type='text']:focus, input.wyszukiwarka__input")
-                await input_field.fill(region)
-                await page.wait_for_timeout(1000)
-                
-                # Click the first autocomplete recommendation
-                first_recommendation = page.locator("div.wyszukiwarka__sugestia, ul.sugestie li")
-                if await first_recommendation.count() > 0:
-                    await first_recommendation.first.click()
-                    logger.info(f"Selected region '{region}' from Rainbow autocomplete suggestions")
-                else:
-                    await input_field.press("Enter")
-                
-                # 3. Submit Search
-                submit_btn = page.locator("button.wyszukiwarka__szukaj, button:has-text('Szukaj')")
-                await submit_btn.first.click()
-                logger.info("Triggered search on r.pl, waiting for results...")
-                
                 # Wait for search results container
-                await page.wait_for_selector("div.bloczek-karty, div.karta-produktu, div.hotel-card", timeout=12000)
+                await page.wait_for_selector('a.n-bloczek', timeout=15000)
                 
                 offers = []
-                cards = page.locator("div.bloczek-karty, div.karta-produktu, div.hotel-card")
+                cards = page.locator('a.n-bloczek')
                 count = await cards.count()
-                logger.info(f"Found {count} raw offer cards on r.pl")
+                logger.info(f"Found {count} offer cards on r.pl")
                 
-                for i in range(min(count, 5)):
+                for i in range(min(count, 10)):  # Extract top 10
                     card = cards.nth(i)
                     try:
                         # Extract Hotel Name
-                        name_el = card.locator("span.bloczek-karty__nazwa, h3.title, div.nazwa-hotelu")
-                        name = await name_el.inner_text() if await name_el.count() > 0 else "Hotel Rainbow Resort"
+                        name_el = card.locator('h3[class*="r-bloczek-tytul"], h3[class*="r-bloczek__body-tytul"]')
+                        name = await name_el.first.inner_text() if await name_el.count() > 0 else "Hotel Rainbow Resort"
                         name = name.strip()
                         
-                        # Extract Price
-                        price_el = card.locator("span.cena, span.bloczek-karty__cena, div.price")
-                        price_text = await price_el.inner_text() if await price_el.count() > 0 else "2800"
-                        price = float("".join([c for c in price_text if c.isdigit()]))
+                        # Extract text content for regex parsing
+                        card_text = await card.inner_text()
                         
+                        # Extract Price
+                        price_match = re.search(r'(\d[^\n]*?)\s*zł\s*/os\.', card_text, re.IGNORECASE)
+                        if price_match:
+                            price = float(re.sub(r'[\s ]', '', price_match.group(1))) # clean spaces and non-breaking spaces
+                        else:
+                            price = 2500.0
+                            
                         # Extract Rating
                         rating = 4.5
-                        rating_el = card.locator("div.gwiazdki, div.stars, span.rating")
-                        if await rating_el.count() > 0:
-                            stars_text = await rating_el.inner_text() or ""
-                            digits = [int(c) for c in stars_text if c.isdigit()]
-                            if digits: rating = float(digits[0])
-                        
+                        rating_match = re.search(r'(\d+(?:\.\d+)?)\s*/6', card_text)
+                        if rating_match:
+                            rating = float(rating_match.group(1))
+                            
                         # Extract Board Type
-                        board_el = card.locator("span.wyzywienie, div.wyzywienie, span.board-type")
-                        board = await board_el.inner_text() if await board_el.count() > 0 else "All Inclusive"
-                        board = board.strip()
+                        board = "All Inclusive"
+                        for b_type in ["All inclusive", "Śniadania", "Dwa posiłki", "Bez wyżywienia", "HB", "FB", "AI"]:
+                            if b_type.lower() in card_text.lower():
+                                board = b_type
+                                break
                         
                         # Extract Image URL
-                        img_el = card.locator("img.bloczek-karty__zdjecie, img.offer-image, div.image img")
-                        img_url = await img_el.first.get_attribute("src") if await img_el.count() > 0 else None
+                        img_el = card.locator('img').first
+                        img_url = await img_el.get_attribute("src") if await img_el.count() > 0 else None
                         
                         # Offer link
-                        link_el = card.locator("a.bloczek-karty__link, a.hotel-link, a")
-                        offer_url = await link_el.first.get_attribute("href") if await link_el.count() > 0 else "https://r.pl"
+                        offer_url = await card.get_attribute("href") if await card.count() > 0 else f"https://r.pl/{region_slug}"
                         if offer_url and not offer_url.startswith("http"):
                             offer_url = f"https://r.pl{offer_url}"
                             
@@ -113,7 +106,7 @@ class RainbowScraper(BaseScraper):
                             region=region.capitalize(),
                             price_per_person=price,
                             original_price=round(price * 1.1) if price else None,
-                            departure_date=date,
+                            departure_date=date_from,
                             duration_days=duration,
                             board_type=board,
                             rating=rating,
@@ -134,4 +127,4 @@ class RainbowScraper(BaseScraper):
                     
         except Exception as e:
             logger.warning(f"Live scraping Rainbow failed: {e}. Falling back to mock data.")
-            return self.get_mock_offers(region, date, duration)
+            return self.get_mock_offers(region, date_from, date_to, duration)

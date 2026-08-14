@@ -16,16 +16,16 @@ class ScraperFactory:
             TuiScraper(),
             ItakaScraper(),
             RainbowScraper(),
-            CoralTravelScraper()
+            # CoralTravelScraper()  # Disabled temporarily due to bot protection
         ]
-        self.google_lookup_service = GoogleLookupService()
+        self.google_lookup_service = GoogleLookupService(concurrency_limit=10)
 
-    async def run_all(self, region: str, date_from: str, date_to: str, duration: int = 7, adults: int = 2) -> List[HotelOffer]:
+    async def run_all(self, region: str, date_from: str, date_to: str, duration: int, adults: int = 2, board_type: str = None) -> List[HotelOffer]:
         logger.info(f"Triggering parallel scraping for all agencies (Region: {region}, DateFrom: {date_from}, DateTo: {date_to})")
         
         # Schedule all scrapers to run concurrently
         tasks = [
-            scraper.scrape(region=region, date_from=date_from, date_to=date_to, duration=duration, adults=adults)
+            scraper.scrape(region=region, date_from=date_from, date_to=date_to, duration=duration, adults=adults, board_type=board_type)
             for scraper in self.scrapers
         ]
         

@@ -11,7 +11,7 @@ class ItakaScraper(BaseScraper):
     def __init__(self):
         super().__init__(agency_name="Itaka")
 
-    async def scrape(self, region: str, date_from: str, date_to: str, duration: int = 7, adults: int = 2) -> List[HotelOffer]:
+    async def scrape(self, region: str, date_from: str, date_to: str, duration: int = 7, adults: int = 2, board_type: str = None) -> List[HotelOffer]:
         logger.info(f"Starting live scrape for Itaka (Region: {region}, DateFrom: {date_from}, DateTo: {date_to})")
         
         try:
@@ -43,8 +43,20 @@ class ItakaScraper(BaseScraper):
                 page = await context.new_page()
                 page.set_default_timeout(15000)
                 
+                # Calculate min and max duration if provided
+                duration_params = ""
+                if duration:
+                    min_dur = max(1, duration - 1)
+                    max_dur = duration + 1
+                    duration_params = f"&durationMin={min_dur}&durationMax={max_dur}"
+
+                board_params = ""
+                base_path = f"wyniki-wyszukiwania/wakacje/{region_slug}/"
+                if board_type and "all inclusive" in board_type.lower():
+                    base_path = f"all-inclusive/{region_slug}/"
+                
                 # Navigate directly to search results
-                url = f"https://www.itaka.pl/wyniki-wyszukiwania/wakacje/{region_slug}/?dateFrom={date_from_dot}&dateTo={date_to_dot}&participants%5B0%5D%5Badults%5D={adults}"
+                url = f"https://www.itaka.pl/{base_path}?dateFrom={date_from_dot}&dateTo={date_to_dot}&participants%5B0%5D%5Badults%5D={adults}{duration_params}"
                 logger.info(f"Navigating directly to: {url}")
                 await page.goto(url, wait_until="domcontentloaded")
                 
@@ -63,13 +75,19 @@ class ItakaScraper(BaseScraper):
                 
                 # Wait for search results container
                 await page.wait_for_selector('[data-testid="offer-list-item"]', timeout=15000)
+                await page.wait_for_timeout(2000)
+                
+                # Scroll a few times to trigger React lazy loading of more cards
+                for _ in range(5):
+                    await page.evaluate("window.scrollBy(0, 1500);")
+                    await page.wait_for_timeout(1000)
                 
                 offers = []
                 cards = page.locator('[data-testid="offer-list-item"]')
                 count = await cards.count()
                 logger.info(f"Found {count} offer cards on Itaka.pl")
                 
-                for i in range(min(count, 10)):  # Extract top 10
+                for i in range(min(count, 20)):  # Extract top 20
                     card = cards.nth(i)
                     try:
                         # Extract Hotel Name
@@ -94,8 +112,8 @@ class ItakaScraper(BaseScraper):
                             rating = float(rating_match.group(1))
                             
                         # Extract Board Type
-                        board = "All Inclusive"
-                        for b_type in ["All inclusive", "Śniadania i obiadokolacje", "Śniadania", "Dwa posiłki", "Bez wyżywienia", "HB", "FB", "BB", "AI"]:
+                        board = "Nieznane"
+                        for b_type in ["All inclusive", "All Inclusive", "Śniadania i obiadokolacje", "Śniadania", "Śniadanie", "Dwa posiłki", "Trzy posiłki", "Bez wyżywienia", "HB", "FB", "BB", "AI"]:
                             if b_type.lower() in card_text.lower():
                                 board = b_type
                                 break
@@ -126,6 +144,12 @@ class ItakaScraper(BaseScraper):
                                 dep_date = datetime.strptime(d_str, "%d.%m.%Y").strftime("%Y-%m-%d")
                             except Exception:
                                 pass
+                                
+                        # Extract Real Duration from card
+                        real_dur = duration
+                        dur_match = re.search(r'(\d+)\s*(?:dni|nocy|doba|doby)', card_text, re.IGNORECASE)
+                        if dur_match:
+                            real_dur = int(dur_match.group(1))
 
                         offers.append(HotelOffer(
                             hotel_name=name,
@@ -134,7 +158,7 @@ class ItakaScraper(BaseScraper):
                             price_per_person=price,
                             original_price=round(price * 1.15) if price else None,
                             departure_date=dep_date,
-                            duration_days=duration,
+                            duration_days=real_dur,
                             board_type=board,
                             rating=rating,
                             image_url=img_url or "https://images.unsplash.com/photo-1582719508461-905c673771fd?auto=format&fit=crop&w=600&q=80",

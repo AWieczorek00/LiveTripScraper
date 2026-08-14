@@ -11,7 +11,7 @@ class RainbowScraper(BaseScraper):
     def __init__(self):
         super().__init__(agency_name="Rainbow")
 
-    async def scrape(self, region: str, date_from: str, date_to: str, duration: int = 7, adults: int = 2) -> List[HotelOffer]:
+    async def scrape(self, region: str, date_from: str, date_to: str, duration: int = 7, adults: int = 2, board_type: str = None) -> List[HotelOffer]:
         logger.info(f"Starting live scrape for Rainbow (Region: {region}, DateFrom: {date_from}, DateTo: {date_to})")
         
         try:
@@ -34,8 +34,12 @@ class RainbowScraper(BaseScraper):
                 page = await context.new_page()
                 page.set_default_timeout(15000)
                 
+                # Calculate duration range
+                dur_min = max(1, duration - 1)
+                dur_max = duration + 1
+                
                 # Navigate directly to search results
-                url = f"https://r.pl/{region_slug}?wybraneDokad=europa:{region_slug}&typTransportu=AIR&data={date_from}&data={date_to}&dorosli=1996-07-08&dorosli=1996-07-08&dzieci=nie&liczbaPokoi=1&dowolnaLiczbaPokoi=nie&wyzywienia=all-inclusive&dlugoscPobytu=7-9&typyWyjazdu=wypoczynek&cena=avg&sortowanie=cena-asc"
+                url = f"https://r.pl/{region_slug}?wybraneDokad=europa:{region_slug}&typTransportu=AIR&data={date_from}&data={date_to}&dorosli=1996-07-08&dorosli=1996-07-08&dzieci=nie&liczbaPokoi=1&dowolnaLiczbaPokoi=nie&dlugoscPobytu={dur_min}-{dur_max}&typyWyjazdu=wypoczynek&cena=avg&sortowanie=cena-asc"
                 logger.info(f"Navigating directly to: {url}")
                 await page.goto(url, wait_until="domcontentloaded")
                 
@@ -60,7 +64,7 @@ class RainbowScraper(BaseScraper):
                 count = await cards.count()
                 logger.info(f"Found {count} offer cards on r.pl")
                 
-                for i in range(min(count, 10)):  # Extract top 10
+                for i in range(min(count, 20)):  # Extract top 20
                     card = cards.nth(i)
                     try:
                         # Extract Hotel Name
@@ -85,8 +89,8 @@ class RainbowScraper(BaseScraper):
                             rating = float(rating_match.group(1))
                             
                         # Extract Board Type
-                        board = "All Inclusive"
-                        for b_type in ["All inclusive", "Śniadania", "Dwa posiłki", "Bez wyżywienia", "HB", "FB", "AI"]:
+                        board = "Nieznane"
+                        for b_type in ["All inclusive", "All Inclusive", "Śniadania i obiadokolacje", "Śniadania", "Śniadanie", "Dwa posiłki", "Trzy posiłki", "Bez wyżywienia", "HB", "FB", "BB", "AI"]:
                             if b_type.lower() in card_text.lower():
                                 board = b_type
                                 break

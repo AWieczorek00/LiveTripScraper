@@ -97,7 +97,7 @@ class CoralTravelScraper(BaseScraper):
                         
                         # Extract Board Type
                         board_el = card.locator("span.board, div.board, div.board-type, .meal-type, .pension-type")
-                        board = await board_el.inner_text() if await board_el.count() > 0 else "All Inclusive"
+                        board = await board_el.inner_text() if await board_el.count() > 0 else "Nieznane"
                         board = board.strip()
                         
                         # Extract Image URL

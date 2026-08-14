@@ -11,7 +11,7 @@ class TuiScraper(BaseScraper):
     def __init__(self):
         super().__init__(agency_name="TUI")
 
-    async def scrape(self, region: str, date_from: str, date_to: str, duration: int = 7, adults: int = 2) -> List[HotelOffer]:
+    async def scrape(self, region: str, date_from: str, date_to: str, duration: int, adults: int = 2, board_type: str = None) -> List[HotelOffer]:
         logger.info(f"Starting live scrape for TUI (Region: {region}, DateFrom: {date_from}, DateTo: {date_to})")
         
         try:
@@ -43,8 +43,12 @@ class TuiScraper(BaseScraper):
                 page = await context.new_page()
                 page.set_default_timeout(15000)
                 
+                # Calculate duration range
+                dur_min = max(1, duration - 1)
+                dur_max = duration + 1
+                
                 # Navigate directly to search results
-                url = f"https://www.tui.pl/wypoczynek/wyniki-wyszukiwania-samolot?region={region_capitalized}&date={date_from}&q=%3Aprice%3AbyPlane%3AT%3AdF%3A6%3AdT%3A8%3AstartDate%3A{date_from_dot}%3AendDate%3A{date_to_dot}%3ActAdult%3A{adults}%3ActChild%3A0%3Aroom%3A2%3Ac%3AGR%3AminHotelCategory%3AdefaultHotelCategory%3AtripAdvisorRating%3AdefaultTripAdvisorRating%3AtripType%3AWS&fullPrice=false"
+                url = f"https://www.tui.pl/wypoczynek/wyniki-wyszukiwania-samolot?region={region_capitalized}&date={date_from}&q=%3Aprice%3AbyPlane%3AT%3AdF%3A{dur_min}%3AdT%3A{dur_max}%3AstartDate%3A{date_from_dot}%3AendDate%3A{date_to_dot}%3ActAdult%3A{adults}%3ActChild%3A0%3Aroom%3A2%3Ac%3AGR%3AminHotelCategory%3AdefaultHotelCategory%3AtripAdvisorRating%3AdefaultTripAdvisorRating%3AtripType%3AWS&fullPrice=false"
                 logger.info(f"Navigating directly to: {url}")
                 await page.goto(url, wait_until="domcontentloaded")
                 
@@ -69,7 +73,7 @@ class TuiScraper(BaseScraper):
                 count = await cards.count()
                 logger.info(f"Found {count} offer cards on TUI.pl")
                 
-                for i in range(min(count, 10)):  # Extract top 10
+                for i in range(min(count, 20)):  # Extract top 20
                     card = cards.nth(i)
                     try:
                         # Extract Hotel Name
@@ -97,8 +101,8 @@ class TuiScraper(BaseScraper):
                                 rating = float(match.group(1))
                             
                         # Extract Board Type
-                        board = "All Inclusive"
-                        for b_type in ["All Inclusive", "Śniadania i obiadokolacje", "Śniadania", "Dwa posiłki", "Bez wyżywienia", "HB", "FB", "BB", "AI"]:
+                        board = "Nieznane"
+                        for b_type in ["All Inclusive", "Śniadania i obiadokolacje", "Śniadania", "Śniadanie", "Dwa posiłki", "Trzy posiłki", "Bez wyżywienia", "HB", "FB", "BB", "AI"]:
                             if b_type.lower() in card_text.lower():
                                 board = b_type
                                 break
